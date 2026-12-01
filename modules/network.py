@@ -3,7 +3,7 @@ import base64, json, string, secrets
 from aiortc import RTCPeerConnection, RTCSessionDescription, RTCConfiguration, RTCIceServer
 import tempfile, gnupg
 from . import gossip
-from . import utils
+from . import utils, lang
 from prompt_toolkit import PromptSession
 from prompt_toolkit.patch_stdout import patch_stdout
 import asyncio
@@ -29,7 +29,7 @@ async def ricevi_messaggio(reader):
 async def handshake_connessione(reader, writer, Nome, Alg, chiave_pubblica, fingerprint, gpg, password, session, ip_destinazione, porta_destinazione, username_target, fingerprint_destinatario, bypass_ceck_user, base_dir):
     writer.write("CHAT_REQUEST".encode())
     await writer.drain()
-    utils.vprint(f"Richiesta chat inviata con successo a {ip_destinazione}, attendo conferma...")
+    utils.vprint(lang.t("sent_chat_request", ip_destinazione=ip_destinazione))
 
     data = await ricevi_messaggio(reader)
     if(data == "OK_CHAT"):                     # Ricezione risposta | Client <-- Server
@@ -50,36 +50,36 @@ async def handshake_connessione(reader, writer, Nome, Alg, chiave_pubblica, fing
         if bypass_ceck_user == False:
             if fingerprint_ricevuto == fingerprint_destinatario and Nome_ricevuto == username_target:
                 Nome_server = username_target
-                utils.vprint(f"Username e fingerprint combaciano lato server, procedo con l'autenticazione di {username_target} - {fingerprint_destinatario}")
+                utils.vprint(lang.t("answerer_verified", username_target=username_target, fingerprint_destinatario=fingerprint_destinatario))
                 ceck1 = True
             else:
-                utils.cprint(f"L'utente {Nome_ricevuto} non ha passato il processo di autenticazione, il fingerprint non corrisponde!", "Err")
+                utils.cprint(lang.t("answerer_not_verified", Nome_ricevuto=Nome_ricevuto), "Err")
                 writer.close()
                 return
         else:
-            utils.vprint(f"Sto skippando la verifica di {Nome_ricevuto} lato server...")
+            utils.vprint(lang.t("skipping_ceck_answerer", Nome_ricevuto=Nome_ricevuto))
             Nome_server = Nome_ricevuto
             ceck1 = True
 
         if esito == "ACCEPTED" and ceck1 == True:
-            utils.cprint(f"Connessione accettata da {Nome_server}, ({ip_destinazione}:{porta_destinazione})", "Success")
+            utils.cprint(lang.t("answerer_conn_accepted", Nome_server=Nome_server, ip_destinazione=ip_destinazione, porta_destinazione=porta_destinazione), "Success")
             
             await invia_messaggio(writer, Alg)                  # Invio Alg | Client --> Server
             
             alg_server = await ricevi_messaggio(reader)          # Ricezione esito | Client <-- Serverù
             
             if(alg_server == "ALG_MISMATCH"):
-                utils.cprint(f"Algoritmo incompatibile con {Nome_server}, connessione chiusa", "Err")
+                utils.cprint(lang.t("answerer_alg_mismatch", Nome_server=Nome_server), "Err")
                 writer.close()
                 await writer.wait_closed()
                 return
-            utils.vprint(f"Algoritmo compatibile con {Nome_server}!")
+            utils.vprint(lang.t("answerer_alg_match", Nome_server=Nome_server))
             
             gpg_sessione = None
             fingerprint_server = None
             if (alg_server == "OK_ALG"):
                 
-                utils.vprint("Avvio lo scambio di chiavi pubbliche...")
+                utils.vprint(lang.t("pub_key_exchange"))
 
                 await invia_messaggio(writer, chiave_pubblica)         # Invio chiave pubblica
 
@@ -90,13 +90,13 @@ async def handshake_connessione(reader, writer, Nome, Alg, chiave_pubblica, fing
                 risultato_import = gpg_sessione.import_keys(chiave_pubblica_server)
                 risultato_import = gpg_sessione.import_keys(chiave_pubblica_server)
                 if not risultato_import.fingerprints:
-                    utils.cprint("Errore nell'import della chiave pubblica dell'altro peer! Chiudo...", "Err")
+                    utils.cprint(lang.t("pub_key_import_err"), "Err")
                     writer.close()
                     return
                 fingerprint_server = risultato_import.fingerprints[0]
 
                 if fingerprint_server != fingerprint_ricevuto:
-                    utils.cprint("Il fingerprint dichiarato non corrisponde alla chiave ricevuta! Chiudo...", "Err")
+                    utils.cprint(lang.t("fingerprint_mismatch"), "Err")
                     writer.close()
                     return
 
@@ -124,14 +124,14 @@ async def handshake_connessione(reader, writer, Nome, Alg, chiave_pubblica, fing
                 testo_firmato = str(contenuto).strip()
 
                 if risultato.valid and risultato.fingerprint == fingerprint_server and testo_firmato == frase_casuale:
-                    utils.vprint(f"L'utente {Nome_server} si è autenticato correttamente")
+                    utils.vprint(lang.t("answerer_auth_success", Nome_server=Nome_server))
                     ceck2 = True
                 else:
-                    utils.cprint(f"L'utente {Nome_server} non ha passato il processo di autenticazione. Chiudo... ", "Err")
+                    utils.cprint(lang.t("answerer_auth_fail", Nome_server=Nome_server), "Err")
             
                     
             if ceck2 == True:
-                utils.cprint(f"Connessione stabilita con {Nome_server}!", "Success")
+                utils.cprint(lang.t("answerer_conn_success", Nome_server=Nome_server), "Success")
                 x, x, x, x = utils.known_hosts("exists?", Nome_server, None, None, None, None, base_dir)
                 if x == None:
                     utils.known_hosts("load", None, Nome_server, ip_destinazione, porta_destinazione, fingerprint_server, base_dir)
@@ -140,17 +140,17 @@ async def handshake_connessione(reader, writer, Nome, Alg, chiave_pubblica, fing
                 await invia_async(reader, writer, Alg, gpg_sessione, fingerprint_server, session)
                 A = False
             else:
-                utils.cprint("Torno al menu'...", "Warning")
+                utils.cprint(lang.t("exit"), "Warning")
                 writer.close()
                 
         elif esito == "REFUSED":
-            utils.cprint(f"Connessione rifiutata da {ip_destinazione}:{porta_destinazione}", "Warning")
+            utils.cprint(lang.t("answerer_conn_refused", ip_destinazione=ip_destinazione, porta_destinazione=porta_destinazione), "Warning")
             
         else:
             writer.close()
             
     else:
-        utils.cprint(f"Errore di connessione con {ip_destinazione}:{porta_destinazione}", "Err")
+        utils.cprint(lang.t("answerer_conn_err", ip_destinazione=ip_destinazione, porta_destinazione=porta_destinazione), "Err")
 
 
 
@@ -160,7 +160,7 @@ async def ricevi(reader, writer, NomeCli, Alg, gpg, password):
             data = await ricevi_messaggio(reader)
                 
             if not data:
-                utils.cprint("Connessione chiusa dal server",  "Err")
+                utils.cprint(lang.t("server_conn_closed"), "Err")
                 break
             
             else:
@@ -170,13 +170,19 @@ async def ricevi(reader, writer, NomeCli, Alg, gpg, password):
                     if risultato.ok:
                         chiaro = risultato.data.decode("utf-8")
                     else:
-                        utils.cprint(f"Errore nella decrittazione del messaggio: {risultato.status}", "Warning")
+                        utils.cprint(lang.t("decrypt_err", risultato=risultato), "Warning")
+                        continue
                     
                 print(NomeCli, ": ", chiaro)
-                
-        except Exception as e:
-            utils.cprint(f"Errore ricezione: {e}", "Err")
+        
+        except asyncio.IncompleteReadError: 
+            utils.cprint(lang.t("offerer_disconnected", NomeCli=NomeCli), "Warning")
             break
+        
+        except Exception as e:
+            utils.cprint(lang.t("receive_err", e=e), "Err")
+            break
+
 
 async def invia_async(reader, writer, Alg, gpg_sessione, fingerprint_client, session):
     with patch_stdout():  
@@ -184,14 +190,14 @@ async def invia_async(reader, writer, Alg, gpg_sessione, fingerprint_client, ses
             try:
                 chiaro = await session.prompt_async("Tu: ")
             except (EOFError, KeyboardInterrupt):
-                utils.cprint("\nChiusura invio richiesta dall'utente", "Warning")
+                utils.cprint(lang.t("user_interrupt"), "Warning")
                 break
             if Alg.lower() =="pgp":
                 risultato = gpg_sessione.encrypt(chiaro, recipients=[fingerprint_client], always_trust=True)
                 if risultato.ok:
                     chiper = str(risultato)
                 else:
-                    utils.cprint(f"Errore nella cifratura del messaggio: {risultato.status}", "Err")
+                    utils.cprint(lang.t("encryption_err", risultato=risultato), "Err")
                     continue
             await invia_messaggio(writer, chiper)
             
@@ -258,7 +264,7 @@ async def tenta_connessione_webRTC(indirizzo, porta, Nome, ricerca, peers, richi
             stringa = str(indirizzo) + ":" + str(porta)
             if(Peer[4] == Nome or Peer[4] == stringa):
                 if(Peer[6] == "answer"):
-                    utils.vprint(Peer[0]," ", Peer[1], " accetta la richiesta")
+                    utils.vprint(lang.t("answerer_req_accept", Peer=Peer))
                     ip_destinazione = Peer[1]
                     porta_destinazione = Peer[2]
                     blob_answerer = Peer[3]
@@ -274,7 +280,7 @@ async def tenta_connessione_webRTC(indirizzo, porta, Nome, ricerca, peers, richi
     try:
         await asyncio.wait_for(canale_aperto.wait(), timeout=15)
     except asyncio.TimeoutError:
-        utils.cprint("Data channel non aperto", "Err")
+        utils.cprint(lang.t("data_channel_closed"), "Err")
         await pc.close()
         return
     

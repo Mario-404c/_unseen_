@@ -1,6 +1,7 @@
 import shutil, subprocess, sys
 import time, os, requests, json, secrets, random, questionary
 from questionary import Choice
+from . import lang
 
 verbose = False
 avvio_tempuser = False
@@ -15,7 +16,6 @@ COLORI = {
     "bianco": "\033[37m",
 }
 RESET = "\033[0m"
-
 COLORI_DEFAULT = {
     "NM": "\033[37m",
     "ND": "\033[37m",
@@ -29,7 +29,7 @@ COLORI_DEFAULT = {
     "Login": "\033[34m"
 }
 
-colori = COLORI_DEFAULT
+colori = COLORI_DEFAULT.copy()
 
 def stampa_logo():
     art=r"""
@@ -43,61 +43,48 @@ def stampa_logo():
     print("\033[34m", art, "\033[0m")
 
 def print_information(Nome, ip_pubblico, porta_pubblica, tipo_nat, ip_privato, porta):
-    print("Sei loggato come '", Nome, "'")        
-    print("Indirizzo pubblico: \033[1m", ip_pubblico,  ":", porta_pubblica, "\033[0m , NAT type (approssimativo): \033[1m", tipo_nat, "\033[0m")
-    print("Indirizzo privato: \033[1m", ip_privato, ":", porta, "\033[0m")
-    print("L'algoritmo di crittografia utilizzato da questa versione è: \033[1m pgp \033[0m")
-
-def seleziona_ip():
-    A = True
-    while A == True:
-        indirizzo = input("Inserisci l'ip interno alla rete su cui ascoltare (x.x.x.x): ")
-        risposta = input("Questi dati sono corretti? (y/n)")
-        if risposta.lower() == "y" or risposta.lower() == "s":
-            A = False
-        elif risposta.lower() == "n":
-            A = True
-        else:
-            print("Non hai selezionato nessuna delle opzioni possibili! (y/n)")
-    return indirizzo
+    print(lang.t("pinfo_logged_as", Nome=Nome))        
+    print(lang.t("pinfo_address", ip_pubblico=ip_pubblico, porta_pubblica=porta_pubblica, tipo_nat=tipo_nat))
+    print(lang.t("pinfo_private_address", ip_privato=ip_privato, porta=porta))
+    print(lang.t("pinfo_algorithm"))
 
 def seleziona_porta():
     A = True
     while A == True:
-        indirizzo = input("Seleziona una porta locale da usare: ")
+        indirizzo = input(lang.t("select_port"))
         if indirizzo.isdigit() and 1024 < int(indirizzo) < 65536:
-            risposta = input("Questa porta è corretta? (y/n)")
+            risposta = input(lang.t("port_confirm"))
             if risposta.lower() == "y" or risposta.lower() == "s":
                 A = False
             elif risposta.lower() == "n":
                 A = True
             else:
-                print("Non hai selezionato nessuna delle opzioni possibili! (y/n)")
+                print(lang.t("confirm_fail"))
         else:
-            print("La porta deve essere un numero tra 1025 e 65535")
+            print(lang.t("select_port_err"))
     return indirizzo
 
 def seleziona_nome(Retry):
     B = True
     if Retry == True:
-        Nome = input("Reinserire: ")
+        Nome = input(lang.t("Re-insert_name"))
     else:
         while B:
-            Nome = input("Inserisci il tuo \033[1m nome \033[0m: (questo nome sara' prmanentemente associato alla tua chiave pubblica)")
-            risposta = input(f"Questo \033[1m nome \033[0m e' corretto?: \033[1m {Nome} \033[0m (y/n)")
+            Nome = input(lang.t("insert_name"))
+            risposta = input(lang.t("insert_name_confirm", Nome=Nome))
             if risposta.lower() == "y" or risposta.lower() == "s":
                 B = False
             elif risposta.lower() == "n":
-                print("Reinserisci il nome")
+                print(lang.t("insert_name_wrong"))
             else:
-                print("Non hai selezionato nessuna delle opzioni possibili! (y/n)")
+                print(lang.t("confirm_fail"))
             
     return Nome
 
-def memorizza(nome, porta, fingerprint, verbose, avvio_tempuser, colors, File_esiste, config_path):
+def memorizza(nome, porta, fingerprint, verbose, avvio_tempuser, colors, lingua, File_esiste, config_path):
 
     if File_esiste == True:
-        nome_M, porta_M, fingerprint_M, verbose_M, avvio_tempuser_M, colors_M = leggi(config_path)
+        nome_M, porta_M, fingerprint_M, verbose_M, avvio_tempuser_M, colors_M, lingua_M = leggi(config_path)
     
     if nome == "-":
         nome = nome_M
@@ -111,6 +98,8 @@ def memorizza(nome, porta, fingerprint, verbose, avvio_tempuser, colors, File_es
         avvio_tempuser = avvio_tempuser_M
     if colors == "-":
         colors = colors_M
+    if lingua == "-":
+        lingua = lingua_M
         
     config = {
         "nome": nome,
@@ -119,12 +108,13 @@ def memorizza(nome, porta, fingerprint, verbose, avvio_tempuser, colors, File_es
         "verbose": verbose,
         "avvio_tempuser": avvio_tempuser,
         "colors": colors,
+        "lang": lingua,
         "timestamp": time.time(),
     }
     with open(config_path, "w", encoding="utf-8") as f:
         json.dump(config, f, indent=2)
         
-    print("I dati sono stati salvati. ")
+    print(lang.t("data_saved"))
 
 
 def leggi(config_path):
@@ -138,8 +128,9 @@ def leggi(config_path):
         verbose = config["verbose"]
         avvio_tempuser = config["avvio_tempuser"]
         colors = config["colors"]
+        lingua = config["lang"]
 
-    return nome, porta, fingerprint, verbose, avvio_tempuser, colors
+    return nome, porta, fingerprint, verbose, avvio_tempuser, colors, lingua
 
 def ceck_nome(Nome):
     payload = {
@@ -187,7 +178,7 @@ def y_n(domanda):
             esci = True
         else:
             os.system("cls" if os.name == "nt" else "clear")
-            print("Non hai inserito una risposta valida!")
+            print(lang.t("invalid_answer"))
     return risposta.lower()
 
 def known_hosts(richiesta, ricerca, new_username, new_ip, new_port, new_fingerprint, base_dir):
@@ -237,19 +228,20 @@ def crea_tempuser():
 
 async def change_configs(config_path, base_dir):
     global colori, verbose, avvio_tempuser
-    nome = porta = fingerprint = verbose_n = avvio_tempuser_n = colori_n = "-"
+    nome = porta = fingerprint = verbose_n = avvio_tempuser_n = colori_n = lingua_n = "-"
     
     while True:
         scelta = await questionary.select(
-        "Impostazioni",
+        lang.t("menu_settings"),
         choices=[
-            Choice("Modalità verbose", value=1),
-            Choice("Cambia porta locale", value=2),
-            Choice("Personalizzazione", value=3),
-            Choice("Utente temporaneo", value=4),
-            Choice("Reimposta a valori default", value=5),
-            Choice([("fg:ansired bold", "Distruggi dati")], value=6),
-            Choice("Torna al menù chat", value=7),
+            Choice(lang.t("config_verbose"), value=1),
+            Choice(lang.t("config_port"), value=2),
+            Choice(lang.t("config_customize"), value=3),
+            Choice(lang.t("config_tempuser"), value=4),
+            Choice(lang.t("config_lang"), value=5),
+            Choice(lang.t("config_set_default"), value=6),
+            Choice([("fg:ansired bold", lang.t("config_destroy_data"))], value=7),
+            Choice(lang.t("config_exit"), value=8),
             ],
         ).ask_async()
         
@@ -259,7 +251,7 @@ async def change_configs(config_path, base_dir):
             else:
                 print("\033[1;33m False \033[0m")
                 
-            s = await questionary.select( "Modalità verbose: ",
+            s = await questionary.select( "Verbose: ",
                 choices=[
                     Choice("True", value=1),
                     Choice("False", value=2),
@@ -275,37 +267,37 @@ async def change_configs(config_path, base_dir):
             porta = seleziona_porta()
             
         elif scelta == 3:
-            tipo_messaggio = await questionary.select("Personalizza colori di: ",
+            tipo_messaggio = await questionary.select(lang.t("config_c_select"),
                 choices=[
-                    Choice("Nome mittente", value = "NM"),
-                    Choice("Nome destinatario", value = "ND"),
-                    Choice("Testo mittente", value = "TM"),
-                    Choice("Testo destinatario", value = "TD"),
-                    Choice("Messaggi di errore", value = "Err"),
-                    Choice("Avvisi (warning)", value = "Warning"),
-                    Choice("Messaggi informativi", value = "Info"),
-                    Choice("Messaggi verbose", value = "Verbose"),
-                    Choice("Messaggi di operazione riuscita", value = "Success"),
-                    Choice("Messaggi di login/inserimento password", value = "Login"),
+                    Choice(lang.t("config_p_sender_name"), value = "NM"),
+                    Choice(lang.t("config_p_recipent_name"), value = "ND"),
+                    Choice(lang.t("config_p_sender_text"), value = "TM"),
+                    Choice(lang.t("config_p_recipient_name"), value = "TD"),
+                    Choice(lang.t("config_p_error"), value = "Err"),
+                    Choice(lang.t("config_p_warning"), value = "Warning"),
+                    Choice(lang.t("config_p_info"), value = "Info"),
+                    Choice(lang.t("config_p_verbose"), value = "Verbose"),
+                    Choice(lang.t("config_p_success"), value = "Success"),
+                    Choice(lang.t("config_p_login"), value = "Login"),
                 ], ).ask_async()
             
-            colore = await questionary.select("Scegli il colore: ",
+            colore = await questionary.select(lang.t("config_c_c"),
                 choices=[
-                    Choice([("fg:ansired", "Rosso")], value="\033[31m"),
-                    Choice([("fg:ansigreen", "Verde")], value="\033[32m"),
-                    Choice([("fg:ansiyellow", "Giallo")], value="\033[33m"),
-                    Choice([("fg:ansiblue", "Blu")], value="\033[34m"),
-                    Choice([("fg:ansimagenta", "Magenta")], value="\033[35m"),
-                    Choice([("fg:ansicyan", "Ciano")], value="\033[36m"),
-                    Choice([("fg:ansiwhite", "Bianco")], value="\033[37m"),
+                    Choice([("fg:ansired", lang.t("red"))], value="\033[31m"),
+                    Choice([("fg:ansigreen", lang.t("green"))], value="\033[32m"),
+                    Choice([("fg:ansiyellow", lang.t("yellow"))], value="\033[33m"),
+                    Choice([("fg:ansiblue", lang.t("blue"))], value="\033[34m"),
+                    Choice([("fg:ansimagenta", lang.t("magenta"))], value="\033[35m"),
+                    Choice([("fg:ansicyan", lang.t("ciano"))], value="\033[36m"),
+                    Choice([("fg:ansiwhite", lang.t("white"))], value="\033[37m"),
                     
-                    Choice([("fg:ansired bold", "Rosso grassetto")], value="\033[31m \033[1m"),
-                    Choice([("fg:ansigreen bold", "Verde grassetto")], value="\033[32m \033[1m"),
-                    Choice([("fg:ansiyellow bold", "Giallo grassetto")], value="\033[33m \033[1m"),
-                    Choice([("fg:ansiblue bold", "Blu grassetto")], value="\033[34m \033[1m"),
-                    Choice([("fg:ansimagenta bold", "Magenta grassetto")], value="\033[35m \033[1m"),
-                    Choice([("fg:ansicyan bold", "Ciano grassetto")], value="\033[36m \033[1m"),
-                    Choice([("fg:ansiwhite bold", "Bianco grassetto")], value="\033[37m \033[1m"),
+                    Choice([("fg:ansired bold", lang.t("bold_red"))], value="\033[31m \033[1m"),
+                    Choice([("fg:ansigreen bold", lang.t("bold_green"))], value="\033[32m \033[1m"),
+                    Choice([("fg:ansiyellow bold", lang.t("bold_yellow"))], value="\033[33m \033[1m"),
+                    Choice([("fg:ansiblue bold", lang.t("bold_blue"))], value="\033[34m \033[1m"),
+                    Choice([("fg:ansimagenta bold", lang.t("bold_magenta"))], value="\033[35m \033[1m"),
+                    Choice([("fg:ansicyan bold", lang.t("bold_ciano"))], value="\033[36m \033[1m"),
+                    Choice([("fg:ansiwhite bold", lang.t("bold_white"))], value="\033[37m \033[1m"),
                 ], ).ask_async()
             
             colori_n = colori
@@ -318,7 +310,7 @@ async def change_configs(config_path, base_dir):
             else:
                 print("\033[1;33m False \033[0m")
                 
-            s = await questionary.select( "Avvio senza conferma (Il programma si avvierà automaticamente con l'utente temporaneo): ",
+            s = await questionary.select( lang.t("config_tempuser_confirm"),
                 choices=[
                     Choice("True", value=1),
                     Choice("False", value=2),
@@ -329,17 +321,38 @@ async def change_configs(config_path, base_dir):
             elif s == 2:
                 avvio_tempuser_n = False
                 avvio_tempuser = False
-                
+        
         elif scelta == 5:
-            s = await questionary.select("Vuoi ripristinare tutte le impostazioni?",
-                choices=[ Choice("Si", value=1), Choice("No", value=2),], ).ask_async()
-            if s == "Si":
+            s = await questionary.select( lang.t("config_l_select"),
+                choices=[
+                    Choice("Italiano", value=1),
+                    Choice("English", value=2),
+                    Choice("Español", value=3),
+                    Choice("日本語", value=4),
+                ], ).ask_async()
+            if s == 1:
+                lang.set_lingua("it")
+                lingua_n = "it"
+            elif s == 2:
+                lang.set_lingua("en")
+                lingua_n = "en"
+            elif s == 3:
+                lang.set_lingua("es")
+                lingua_n = "es"
+            elif s == 4:
+                lang.set_lingua("ja")
+                lingua_n = "ja"
+                
+        elif scelta == 6:
+            s = await questionary.select(lang.t("reset_default_confirm"),
+                choices=[ Choice("y", value=1), Choice("n", value=2),], ).ask_async()
+            if s == 1:
                 verbose_n = False
                 avvio_tempuser_n = False
                 colori_n = COLORI_DEFAULT
                 
-        elif scelta == 6:
-            r = y_n("\033[31m \033[1m Sei sicuro di voler cancellare tutti i dati? (Chiavi/Known hosts/Config) \033[0m")
+        elif scelta == 7:
+            r = y_n(lang.t("destroy_data_confirm"))
             if r == "y":
                 keys_dir = os.path.join(base_dir, "modules", "keys")
                 subprocess.run(["gpgconf", "--homedir", keys_dir, "--kill", "gpg-agent"],
@@ -347,7 +360,7 @@ async def change_configs(config_path, base_dir):
                 shutil.rmtree(keys_dir, ignore_errors=True)
 
                 if os.path.isdir(keys_dir) and os.listdir(keys_dir):
-                    cprint("Impossibile cancellare le chiavi (file in uso?). Nessun dato eliminato.", "Err")
+                    cprint(lang.t("destroy_data_fail"), "Err")
                     continue
 
                 os.makedirs(keys_dir, exist_ok=True)
@@ -360,14 +373,34 @@ async def change_configs(config_path, base_dir):
                 sys.stdout.flush()
                 os._exit(0)
                     
-        elif scelta == 7:
+        elif scelta == 8:
             break
         
-        memorizza(nome, porta, fingerprint, verbose_n, avvio_tempuser_n, colori_n, True, config_path)
-        
+        memorizza(nome, porta, fingerprint, verbose_n, avvio_tempuser_n, colori_n, lingua_n, True, config_path)
+
 def vprint(*args, **kwargs):
     if verbose == True:
         print(colori["Verbose"], *args, RESET, **kwargs)
 
 def cprint(testo, tipo, **kwargs):
     print(colori[tipo], testo, RESET, **kwargs)
+    
+def ceck_files(gpg, base_dir):
+    
+    # Creo file se non esistono
+    for n in ("tempkeys.json", "known_hosts.json"):
+        percorso = os.path.join(base_dir, n)
+        if not os.path.exists(percorso) or os.path.getsize(percorso) == 0:
+            with open(percorso, "w", encoding="utf-8") as f:
+                json.dump([], f)
+    
+    # Elimino tempusers:
+    with open(os.path.join(base_dir, "tempkeys.json"), "r") as f:
+        tempkeys = json.load(f)
+        for k in tempkeys:
+            priv = gpg.delete_keys(k["fingerprint"], secret=True, expect_passphrase=False)
+            pub = gpg.delete_keys(k["fingerprint"])
+        with open(os.path.join(base_dir, "tempkeys.json"), "w") as f:
+            json.dump([], f)
+            tempkeys = []
+    return tempkeys

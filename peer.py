@@ -4,7 +4,7 @@ from questionary import Choice
 from prompt_toolkit import PromptSession
 from prompt_toolkit.patch_stdout import patch_stdout
 import asyncio
-from modules import network, gossip, utils
+from modules import network, gossip, utils, lang
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 session = PromptSession()
@@ -12,26 +12,20 @@ session = PromptSession()
 KEYS_DIR = os.path.join(BASE_DIR, "modules", "keys")
 os.makedirs(KEYS_DIR, mode=0o700, exist_ok=True)
 gpg = gnupg.GPG(gnupghome=KEYS_DIR)
-
 subprocess.run(["gpgconf", "--homedir", os.path.join(BASE_DIR,"modules", "keys"), "--kill", "gpg-agent"])
 config_path = os.path.join(BASE_DIR, "config.json")
-
 peers = []
-with open(os.path.join(BASE_DIR, "tempkeys.json"), "r") as f:
-    tempkeys = json.load(f)
-    for k in tempkeys:
-        priv = gpg.delete_keys(k["fingerprint"], secret=True, expect_passphrase=False)
-        pub = gpg.delete_keys(k["fingerprint"])
-with open(os.path.join(BASE_DIR, "tempkeys.json"), "w") as f:
-    json.dump([], f)
+
+tempkeys = utils.ceck_files(gpg, BASE_DIR)
 
 async def main():
     utils.stampa_logo()
     File_esiste = False
     Alg = "pgp"
+    
     if os.path.exists(config_path) and os.path.getsize(config_path) > 0:
         File_esiste = True
-        Nome, porta, fingerprint, utils.verbose, utils.avvio_tempuser, utils.colori = utils.leggi(config_path)
+        Nome, porta, fingerprint, utils.verbose, utils.avvio_tempuser, utils.colori, lang.LINGUA = utils.leggi(config_path)
     
     ip_privato = None 
     try:
@@ -39,7 +33,7 @@ async def main():
         s.connect(("8.8.8.8", 80))
         ip_privato, _ = s.getsockname()
     except Exception as e:
-        print(f"Impossibile determinare l'ip locale: {e}")
+        print(lang.t("local_ip_err", e=e))
     
     tipo_nat, ip_pubblico, porta_pubblica = stun.get_ip_info(
         stun_host="stun.l.google.com", stun_port=19302
@@ -50,9 +44,9 @@ async def main():
         scelta = await questionary.select(
         "Login",
         choices=[
-            *([Choice("Login con utente precedente", value=1)] if File_esiste else []),
-            Choice("Crea nuovo utente permanente", value=2),
-            Choice("Utente temporaneo", value=3),
+            *([Choice(lang.t("l_menu_login"), value=1)] if File_esiste else []),
+            Choice(lang.t("l_menu_register"), value=2),
+            Choice(lang.t("l_menu_tempuser"), value=3),
             ],
         ).ask_async()
     elif utils.avvio_tempuser == True:
@@ -70,7 +64,7 @@ async def main():
             )
         key = gpg.gen_key(input_data)
         if not key.fingerprint:
-            print("Generazione della chiave fallita")
+            print(lang.t("key_gen_err"))
             sys.exit(1)
         fingerprint = key.fingerprint
         chiave_pubblica = gpg.export_keys(key.fingerprint)
@@ -87,7 +81,7 @@ async def main():
         passw = False
         t = 3
         while passw == False:
-            utils.cprint(f"Inserisci password per l'utente: {Nome}", "Login")
+            utils.cprint(lang.t("login_password", Nome=Nome), "Login")
             password = getpass.getpass()
             result = gpg.sign(
                 "test",
@@ -97,12 +91,12 @@ async def main():
             )
             if result.status != 'signature created' or not result.data:
                 if t == 0:
-                    utils.cprint("Tentativi esauriti, chiusura del programma... ", "Err")
+                    utils.cprint(lang.t("login_password_max_tries"), "Err")
                     sys.exit()
-                print(f"Password sbagliata, ti restano \033[31m {t} \033[0m tentativi.")
+                print(lang.t("login_password_wrong", t=t))
                 t = t - 1
             else:
-                utils.cprint("Password corretta", "Success")
+                utils.cprint(lang.t("login_right_password"), "Success")
                 chiave_pubblica = gpg.export_keys(fingerprint)
                 passw = True       
 
@@ -114,25 +108,25 @@ async def main():
             Nome = utils.seleziona_nome(retry)
             esito = utils.ceck_nome(Nome)
             if esito == "OK":
-                utils.cprint("Nome disponibile!", "Success")
+                utils.cprint(lang.t("available_name"), "Success")
                 Nome_disponibile = True
             elif esito.split(",", 3)[0] == "exists":
-                utils.cprint("Nome non disponibile, inseriscine un'altro", "Info")
+                utils.cprint(lang.t("not_available_name"), "Info")
                 retry = True
         
         porta = utils.seleziona_porta()
         
         os.system("cls" if os.name == "nt" else "clear")
         while True:
-            password = getpass.getpass("\033[34m Scegli una password per la crittografia (Obbligatorio): \033[0m")
-            controllo = getpass.getpass("\033[34m Reinserisci la password: \033[0m")
+            password = getpass.getpass(lang.t("register_password"))
+            controllo = getpass.getpass(lang.t("register_password_2"))
             if password == controllo:
                 break
             else:
                 os.system("cls" if os.name == "nt" else "clear")
-                utils.cprint("Le due password inserite sono diverse!", "Err")
+                utils.cprint(lang.t("register_password_different"), "Err")
 
-        utils.vprint("Sto generando la coppia di chiavi...")
+        utils.vprint(lang.t("key_gen"))
         input_data = gpg.gen_key_input(
             name_real= Nome,
             name_email='Talk@secure.com',
@@ -142,27 +136,27 @@ async def main():
             )
         key = gpg.gen_key(input_data)
         if not key.fingerprint:
-            utils.cprint("Generazione delle chiavi fallita", "Err")
+            utils.cprint(lang.t("key_gen_fail"), "Err")
             sys.exit(1)
         fingerprint = key.fingerprint
         chiave_pubblica = gpg.export_keys(key.fingerprint)
-        print("\033[96m Fingerprint della tua nuova chiave: \033[0m \n", fingerprint)
-        ris = utils.y_n("Vuoi visualizzare la tua nuova chiave pubblica? (y/n)")
+        print(lang.t("fingerprint_show", fingerprint=fingerprint))
+        ris = utils.y_n(lang.t("pub_key_ask"))
         if ris == "y":
             print(chiave_pubblica)
         
         esito = utils.memorizza_altervista(Nome, ip_pubblico, porta_pubblica, fingerprint)
         if esito == "done":
-            utils.vprint("Hai correttamente memorizzato i tuoi dati sul server, sei autenticato!") 
+            utils.vprint(lang.t("auth_success"))
         else:
-            utils.cprint("C'è stato un errore nell'autenticazione al server!", "Err")
+            utils.cprint(lang.t("auth_err"), "Err")
                 
-        utils.memorizza(Nome, porta, fingerprint, True, False, utils.colori, False, config_path)
-        input("\033[32m Login effettuato! Premi invio per continuare... \033[0m ")
+        utils.memorizza(Nome, porta, fingerprint, True, False, utils.colori, utils.lingua, False, config_path)
+        input(lang.t("login_done"))
 
     # Fine login
     
-    task_server = asyncio.create_task(gossip.ascolto(porta, peers, richieste_in_attesa, chiave_pubblica, gpg, fingerprint, password, session, BASE_DIR))
+    task_server = asyncio.create_task(gossip.ascolto(porta, peers, richieste_in_attesa, chiave_pubblica, gpg, fingerprint, password, session, Nome, BASE_DIR))
     asyncio.create_task(gossip.ascolta_richieste_webrtc (ip_pubblico, porta_pubblica, Nome, peers, richieste_in_attesa, chiave_pubblica, gpg, fingerprint, password, session, BASE_DIR))
     
     A = True
@@ -173,11 +167,11 @@ async def main():
         scelta = await questionary.select(
         "Menù chat",
         choices=[
-            Choice("Contatta un peer", value=1),
-            Choice("Attendi che qualcuno ti contatti", value=2),
-            Choice("Visualizza i peer con cui hai gia parlato", value=3),
-            Choice("Impostazioni", value=4),
-            Choice("Esci", value=5)
+            Choice(lang.t("menu_contact_peer"), value=1),
+            Choice(lang.t("menu_wait_connection"), value=2),
+            Choice(lang.t("menu_wiew_khosts"), value=3),
+            Choice(lang.t("menu_settings"), value=4),
+            Choice(lang.t("menu_exit"), value=5)
             ],
         ).ask_async()
         
@@ -185,22 +179,22 @@ async def main():
             os.system("cls" if os.name == "nt" else "clear")
             utils.print_information(Nome, ip_pubblico, porta_pubblica, tipo_nat, ip_privato, porta)
             
-            ricerca = await asyncio.to_thread(input, "Inserisci l'username o l'ip:porta del destinatario: ")
+            ricerca = await asyncio.to_thread(input, lang.t("search_peer"))
             procedi, bypass_auth_username = False, False
             username_target, ip_destinazione, porta_destinazione, fingerprint_destinatario = utils.known_hosts("exists?", ricerca, None, None, None, None, BASE_DIR)
             
             if username_target != None:
-                utils.vprint("Host già registrato localmente, skippo la verifica lato server... ")
+                utils.vprint(lang.t("host_in_khosts"))
                 procedi = True
             else:
-                utils.vprint("Host sconosciuto, cerco sul server... ")
+                utils.vprint(lang.t("host_not_in_khosts"))
                 ip_destinazione, porta_destinazione, username_target, fingerprint_destinatario = None, None, None, None
                 if ":" in ricerca:
                     ip_destinazione, porta_destinazione = ricerca.split(":", 1)
-                    utils.vprint(f"Cerco una corrispondenza per gli indirizzo e porta: {ricerca}")
+                    utils.vprint(lang.t("search_address", ricerca=ricerca))
                     response = utils.ceck_indirizzo(ip_destinazione, porta_destinazione)
                     if response == "OK":
-                        ris = utils.y_n("L'indirizzo cercato non risulta essere salvato sul server, questo significa che non è possibile verificare il fingerprint server-side, tento lo stesso di contattarlo? (y/n)")
+                        ris = utils.y_n(lang.t("address_not_verified_ask"))
                         if ris == "y":
                             procedi = True
                             bypass_auth_username = True
@@ -209,10 +203,10 @@ async def main():
                         procedi = True
                 else:
                     username_target = ricerca
-                    utils.vprint(f"Cerco una corrispondenza per l'username: {username_target}")
+                    utils.vprint(lang.t("search_username", username_target=username_target))
                     response = utils.ceck_nome(username_target)
                     if response == "OK":
-                        ris = utils.y_n("Il nome non risulta essere salvato sul server, provo lo stesso a fare il signaling con webRTC?")
+                        ris = utils.y_n(lang.t("name_not_verified_ask"))
                         if ris == "y":
                             procedi = True
                             bypass_auth_username = True
@@ -222,16 +216,16 @@ async def main():
             
             if procedi == True:
                 if ip_destinazione != None:
-                    utils.vprint(f"Corrispondenza trovata per l'username '{username_target}': ")
-                    utils.vprint(f"Ip:porta associati: {ip_destinazione}:{porta_destinazione}")
-                    utils.vprint(f"Fingerprint associato: {fingerprint_destinatario}")
+                    utils.vprint(lang.t("username_found", username_target=username_target))
+                    utils.vprint(lang.t("address_linked", ip_destinazione=ip_destinazione, porta_destinazione=porta_destinazione))
+                    utils.vprint(lang.t("fingerprint_linked", fingerprint_destinatario=fingerprint_destinatario))
                 
                 try:
-                    utils.vprint("Provo ad aprire una connessione diretta...")
+                    utils.vprint(lang.t("direct_connection_try"))
                     await network.tenta_connessione_diretta(ip_destinazione, porta_destinazione, Nome, Alg, chiave_pubblica, fingerprint, gpg, password, session, username_target, fingerprint_destinatario, bypass_auth_username, BASE_DIR)
                         
                 except(ConnectionRefusedError, ConnectionResetError, asyncio.TimeoutError, OSError, ValueError):
-                    utils.vprint("Peer irraggiungibile per via diretta, tento con webRTC...")
+                    utils.vprint(lang.t("direct_connection_fail"))
                     if username_target != None:
                         ricerca = username_target
                     else:
@@ -239,11 +233,11 @@ async def main():
                     try:
                         await network.tenta_connessione_webRTC(ip_pubblico, porta_pubblica, Nome, ricerca, peers, richieste_in_attesa, chiave_pubblica, gpg, fingerprint, password, session, Alg, username_target, fingerprint_destinatario, bypass_auth_username, BASE_DIR)
                     except Exception as e:
-                        utils.cprint(f"E' stato impossibile stabilire una connessione (WebRTC): {e!r}", "Err")
+                        utils.cprint(lang.t("webrtc_fail", e=e), "Err")
                 except Exception as e:
-                    utils.cprint(f"E' stato impossibile stabilire una connessione: {e}", "Err")
+                    utils.cprint(lang.t("connecton_fail", e=e), "Err")
 
-        frase = f"In ascolto sulla porta {porta} "
+        frase = lang.t("listening", porta=porta)
         if scelta == 2:
             utils.print_information(Nome, ip_pubblico, porta_pubblica, tipo_nat, ip_privato, porta)
             Contatto = False
@@ -251,33 +245,22 @@ async def main():
                 if richieste_in_attesa:
                     os.system("cls" if os.name == "nt" else "clear")
                     richiesta_dal_menu = richieste_in_attesa[0]
-                    testo = (
-                        "Richiesta di connessione diretta da parte di: "
-                        + str(richiesta_dal_menu["indirizzo_client"])
-                        + " con nome: " + str(richiesta_dal_menu["nome"])
-                        + " tramite " + str(richiesta_dal_menu["tipo"])
-                    )
-                    utils.cprint(testo, "Info")
                     B = True
                     while B:
-                        risposta = (await asyncio.to_thread(
-                            input, "Accettare? | y/n\n"
-                        )).strip()
-                        if(risposta.lower() == "y" or risposta.lower() == "s"):
+                        risposta = utils.y_n(lang.t("accept?"))
+                        if risposta == "y":
                             richiesta_dal_menu["decisione"] = "ACCETTATA"
                             A = False
                             B = False
                             Contatto = True
                             
-                        elif(risposta.lower() == "n"):
+                        elif risposta == "n":
                             richiesta_dal_menu["decisione"] = "RIFIUTATA"
                             B = False
-                            input(f"\033[31m Connessione rifiutata, attendo input... \033[0m")
+                            input(lang.t("conn_refused"))
                             richieste_in_attesa.pop(0)
                             os.system("cls" if os.name == "nt" else "clear")
-                        else:
-                            os.system("cls" if os.name == "nt" else "clear")
-                            print("Non hai selezionato nessuna delle opzioni possibili!")
+
                 else:
                     os.system("cls" if os.name == "nt" else "clear")
                     utils.print_information(Nome, ip_pubblico, porta_pubblica, tipo_nat, ip_privato, porta)
@@ -292,14 +275,15 @@ async def main():
                 for h in known_hosts:
                     print(h["nome"], " - ", h["fingerprint"])
             else:
-                utils.cprint("Non hai parlato ancora con nessun peer!", "Warning")
+                utils.cprint(lang.t("no_khosts"), "Warning")
                 
         if scelta == 4:
             os.system("cls" if os.name == "nt" else "clear")
             await utils.change_configs(config_path, BASE_DIR)
             
         if scelta == 5:
-            A = False
+            task_server.cancel()
+            break
 
     await task_server
 

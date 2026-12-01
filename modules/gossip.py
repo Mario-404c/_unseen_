@@ -3,7 +3,7 @@ import json
 import asyncio
 import random, requests, secrets, string
 from . import network
-from . import utils
+from . import utils, lang
 import tempfile
 import gnupg, os, base64
 from aiortc import RTCPeerConnection, RTCSessionDescription, RTCConfiguration, RTCIceServer
@@ -76,7 +76,7 @@ async def ascolta_richieste_webrtc(ip_personale, porta_personale, Nome, peers, r
                 stringa = str(ip_personale) + ":" + str(porta_personale)
                 if(Peer[4] == Nome or Peer[4] == stringa):
                     if(Peer[6] == "request"):
-                        utils.cprint(f"{Peer[0]} {Peer[1]} Vuole contattarti via webRTC", "Info")
+                        utils.cprint(lang.t("webRTC_request", Peer=Peer), "Info")
                         indirizzo_offerente = Peer[1] + ":" + Peer[2]
                         blob_offerer = Peer[3]
                         
@@ -151,7 +151,7 @@ async def ascolta_richieste_webrtc(ip_personale, porta_personale, Nome, peers, r
             
             while pc.connectionState != "connected":
                 if pc.connectionState == "failed":
-                    print("Connessione fallita")
+                    print(lang.t("webRTC_conn_fail"))
                     return  
                 await asyncio.sleep(0.1)
 
@@ -170,21 +170,20 @@ async def ascolta_richieste_webrtc(ip_personale, porta_personale, Nome, peers, r
                     
             requests.get(url = link_invio_dati, params = payload)                               # Pulisci server
             
-            await gestisci_connessione(reader, writer, peers, richieste_in_attesa, chiave_pubblica, gpg, fingerprint, password, session, base_dir, tipo = "webrtc")
+            await gestisci_connessione(reader, writer, peers, richieste_in_attesa, chiave_pubblica, gpg, fingerprint, password, session, Nome, base_dir, tipo = "webrtc")
             ascolto = False
             
         else:
-            utils.cprint("Ho rifiutato la richiesta, continuo ad ascoltare...", "Info")
+            utils.cprint(lang.t("webRTC_conn_refuse"), "Info")
         
 
-async def gestisci_connessione(reader, writer, peers, richieste_in_attesa, chiave_pubblica, gpg, fingerprint, password, session, base_dir, tipo):
-    Nome, _, _, _, _, _ = utils.leggi(os.path.join(base_dir, "config.json"))
+async def gestisci_connessione(reader, writer, peers, richieste_in_attesa, chiave_pubblica, gpg, fingerprint, password, session, Nome, base_dir, tipo):
     Alg = "pgp"
     
     try:
         data = await asyncio.wait_for(reader.read(1024), timeout=15.0)
     except asyncio.TimeoutError:
-        utils.cprint("Timeout: nessun messaggio ricevuto dall'offerer entro 15s", "Warning")
+        utils.cprint(lang.t("offerer_timeout"), "Warning")
         return
     
     if data.decode() == "GOSSIP_REQUEST":                                   # Richiesta gossip | Client --> Server
@@ -244,10 +243,10 @@ async def gestisci_connessione(reader, writer, peers, richieste_in_attesa, chiav
         # verifica in known hosts
         username_target, ip_destinazione, porta_destinazione, fingerprint_target = utils.known_hosts("exists?", Nome_client, None, None, None, None, base_dir)
         if username_target != None:
-            utils.vprint(f"Il peer che vuole contattarti è nei known host: {Nome_client} - {fingerprint_target} , procedo... ")
+            utils.vprint(lang.t("offerer_in_khosts", Nome_client=Nome_client, fingerprint_target=fingerprint_target))
             esito = "exists"
         else:
-            utils.vprint(f"Il peer che vuole contattarti non è nei known host, controllo sul server... ")
+            utils.vprint(lang.t("offerer_not_in_khosts"))
             response = await asyncio.to_thread(utils.ceck_nome, Nome_client)
             if response == "OK":
                 esito = None
@@ -255,10 +254,10 @@ async def gestisci_connessione(reader, writer, peers, richieste_in_attesa, chiav
                 esito, ip_destinazione, porta_destinazione, fingerprint_target = response.split(",", 3)
                 
         if esito == "exists" and fingerprint_target == fingerprint_ricevuto:
-            utils.vprint(f"Il peer che vuole contattarti è autenticato sul server come {Nome_client} - {fingerprint_target} , procedo... ")
+            utils.vprint(lang.t("offerer_verified", Nome_client=Nome_client, fingerprint_target=fingerprint_target))
             check1 = True
         else:
-            ris = await asyncio.to_thread(utils.y_n, f"Il peer {Nome_client} NON è riconosciuto dal server, procedere? (y/n)")
+            ris = await asyncio.to_thread(utils.y_n, lang.t("offerer_not_verified", Nome_client=Nome_client))
             if ris == "y":
                 check1 = True
             else:
@@ -273,12 +272,12 @@ async def gestisci_connessione(reader, writer, peers, richieste_in_attesa, chiav
                 await network.invia_messaggio(writer, "OK_ALG")             # Conferma tipo alg | Client <-- Server
             elif(Alg.lower() !=  Alg_client.lower()):
                 await network.invia_messaggio(writer, "ALG_MISMATCH")            # Rifiuto tipo alg | Client <-- Server
-                utils.cprint(f"Algoritmo incompatibile con {Nome_client}, lui usa {Alg_client}, connessione chiusa", "Err")
+                utils.cprint(lang.t("offerer_alg_mismatch", Nome_client=Nome_client, Alg_client=Alg_client), "Err")
                 writer.close()
                 await writer.wait_closed()
                 return
             
-            utils.vprint("Avvio lo scambio di chiavi pubbliche...")
+            utils.vprint(lang.t("pub_key_exchange"))
             
             chiave_pubblica_client = await network.ricevi_messaggio(reader)             # Ricezione chiave pubblica
             await network.invia_messaggio(writer, chiave_pubblica)                       # Invio chiave pubblica
@@ -287,7 +286,7 @@ async def gestisci_connessione(reader, writer, peers, richieste_in_attesa, chiav
                 gpg_sessione = gnupg.GPG(gnupghome=cartella_temp)               # Keyring temporaneo
                 risultato = gpg_sessione.import_keys(chiave_pubblica_client)    # Import chiave pubblica client
                 if not risultato.fingerprints:
-                    utils.cprint("Errore nell'import della chiave pubblica dell'altro peer! Chiudo... ", "Err")
+                    utils.cprint(lang.t("pub_key_import_err"), "Err")
                     writer.close()
                     return
                 fingerprint_client = risultato.fingerprints[0]
@@ -295,7 +294,7 @@ async def gestisci_connessione(reader, writer, peers, richieste_in_attesa, chiav
                 # Verifica autenticità fingerprint
                 
                 if fingerprint_client != fingerprint_ricevuto:
-                    utils.cprint("Il fingerprint dichiarato non corrisponde alla chiave ricevuta! Chiudo...", "Err")
+                    utils.cprint(lang.t("fingerprint_mismatch"), "Err")
                     writer.close()
                     return
                 
@@ -323,10 +322,10 @@ async def gestisci_connessione(reader, writer, peers, richieste_in_attesa, chiav
                 testo_firmato = str(contenuto).strip()
 
                 if risultato.valid and risultato.fingerprint == fingerprint_client and testo_firmato == frase_casuale:
-                    utils.vprint(f"L'utente {Nome_client} si è autenticato correttamente")
+                    utils.vprint(lang.t("offerer_authenticated", Nome_client=Nome_client))
                     check2 = True
                 else:
-                    utils.cprint(f"L'utente {Nome_client} non ha passato il processo di autenticazione, chiudo... ", "Err")
+                    utils.cprint(lang.t("offerer_not_authenticated", Nome_client=Nome_client), "Err")
                     writer.close()
                     
                 if check2 == True:
@@ -344,9 +343,9 @@ async def gestisci_connessione(reader, writer, peers, richieste_in_attesa, chiav
             
 
 
-async def ascolto(porta, peers, richieste_in_attesa, chiave_pubblica, gpg, fingerprint, password, session, base_dir):
+async def ascolto(porta, peers, richieste_in_attesa, chiave_pubblica, gpg, fingerprint, password, session, Nome, base_dir):
     server = await asyncio.start_server(
-    lambda r, w: gestisci_connessione(r, w, peers, richieste_in_attesa, chiave_pubblica, gpg, fingerprint, password, session, base_dir, tipo = "diretto"),
+    lambda r, w: gestisci_connessione(r, w, peers, richieste_in_attesa, chiave_pubblica, gpg, fingerprint, password, session, Nome, base_dir, tipo = "diretto"),
     "", int(porta)
 )
     
