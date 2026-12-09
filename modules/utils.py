@@ -381,7 +381,7 @@ async def change_configs(File_esiste, config_path, base_dir, tempconfig_path, te
 
                 open(config_path, "w").close()
                 for nome_file in ("known_hosts.json", "tempkeys.json"):
-                    with open(os.path.join(base_dir, nome_file), "w", encoding="utf-8") as f:
+                    with open(os.path.join(base_dir, "json", nome_file), "w", encoding="utf-8") as f:
                         json.dump([], f)
 
                 sys.stdout.flush()
