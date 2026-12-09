@@ -1,0 +1,21 @@
+{
+  "nome": "User-853c2e1a",
+  "porta": 45026,
+  "fingerprint": "5110FA2065AD413596B16A9CAE0636A5385619AE",
+  "verbose": true,
+  "avvio_tempuser": false,
+  "colors": {
+    "NM": "\u001b[37m",
+    "ND": "\u001b[37m",
+    "TM": "\u001b[37m",
+    "TD": "\u001b[37m",
+    "Err": "\u001b[31m",
+    "Warning": "\u001b[33m \u001b[1m",
+    "Info": "\u001b[31m",
+    "Verbose": "\u001b[37m",
+    "Success": "\u001b[32m",
+    "Login": "\u001b[34m"
+  },
+  "lang": "es",
+  "timestamp": 1796816916.9236565
+}

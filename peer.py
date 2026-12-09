@@ -13,7 +13,8 @@ KEYS_DIR = os.path.join(BASE_DIR, "modules", "keys")
 os.makedirs(KEYS_DIR, mode=0o700, exist_ok=True)
 gpg = gnupg.GPG(gnupghome=KEYS_DIR)
 subprocess.run(["gpgconf", "--homedir", os.path.join(BASE_DIR,"modules", "keys"), "--kill", "gpg-agent"])
-config_path = os.path.join(BASE_DIR, "config.json")
+config_path = os.path.join(BASE_DIR, "json", "config.json")
+tempconfig_path = os.path.join(BASE_DIR, "json", "tempconfig.json")
 peers = []
 
 tempkeys = utils.ceck_files(gpg, BASE_DIR)
@@ -21,11 +22,16 @@ tempkeys = utils.ceck_files(gpg, BASE_DIR)
 async def main():
     utils.stampa_logo()
     File_esiste = False
+    Tempfile_esiste = False
     Alg = "pgp"
+    tempuser = False
     
     if os.path.exists(config_path) and os.path.getsize(config_path) > 0:
         File_esiste = True
         Nome, porta, fingerprint, utils.verbose, utils.avvio_tempuser, utils.colori, lang.LINGUA = utils.leggi(config_path)
+    
+    if os.path.exists(tempconfig_path) and os.path.getsize(tempconfig_path) > 0:
+        Tempfile_esiste = True
     
     ip_privato = None 
     try:
@@ -54,6 +60,10 @@ async def main():
 
     # Tempuser
     if scelta == 3:
+        tempuser = True
+        if Tempfile_esiste:
+            x, x, x, utils.verbose, utils.avvio_tempuser, utils.colori, lang.LINGUA = utils.leggi(tempconfig_path)
+            
         Nome, porta, password = utils.crea_tempuser()
         input_data = gpg.gen_key_input(
             name_real= Nome,
@@ -73,9 +83,10 @@ async def main():
             "timestamp": time.time()
             }
         tempkeys.append(me)
-        with open(os.path.join(BASE_DIR, "tempkeys.json"), "w") as f:
+        with open(os.path.join(BASE_DIR, "json", "tempkeys.json"), "w") as f:
             json.dump(tempkeys, f, indent=2)
-    
+        utils.memorizza(Nome, porta, fingerprint, True, False, utils.colori, lang.LINGUA, File_esiste, Tempfile_esiste, config_path, tempconfig_path, tempuser)
+        
     # Login
     if scelta == 1 and File_esiste == True:
         passw = False
@@ -98,7 +109,7 @@ async def main():
             else:
                 utils.cprint(lang.t("login_right_password"), "Success")
                 chiave_pubblica = gpg.export_keys(fingerprint)
-                passw = True       
+                passw = True
 
     # Nuovo utente
     if scelta == 2:
@@ -151,7 +162,7 @@ async def main():
         else:
             utils.cprint(lang.t("auth_err"), "Err")
                 
-        utils.memorizza(Nome, porta, fingerprint, True, False, utils.colori, utils.lingua, False, config_path)
+        utils.memorizza(Nome, porta, fingerprint, True, False, utils.colori, lang.LINGUA, File_esiste, Tempfile_esiste, config_path, tempconfig_path, tempuser)
         input(lang.t("login_done"))
 
     # Fine login
@@ -269,7 +280,7 @@ async def main():
                     await asyncio.sleep(2)
                     
         if scelta == 3:
-            with open(os.path.join(BASE_DIR, "known_hosts.json"), "r") as f:
+            with open(os.path.join(BASE_DIR, "json", "known_hosts.json"), "r") as f:
                 known_hosts = json.load(f)
             if known_hosts != []:
                 for h in known_hosts:
@@ -279,7 +290,7 @@ async def main():
                 
         if scelta == 4:
             os.system("cls" if os.name == "nt" else "clear")
-            await utils.change_configs(config_path, BASE_DIR)
+            await utils.change_configs(File_esiste, config_path, BASE_DIR, tempconfig_path, tempuser, Tempfile_esiste)
             
         if scelta == 5:
             task_server.cancel()

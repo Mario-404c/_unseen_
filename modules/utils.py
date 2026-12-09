@@ -81,10 +81,19 @@ def seleziona_nome(Retry):
             
     return Nome
 
-def memorizza(nome, porta, fingerprint, verbose, avvio_tempuser, colors, lingua, File_esiste, config_path):
+def memorizza(nome, porta, fingerprint, verbose, avvio_tempuser, colors, lingua, File_esiste, Tempfile_esiste, config_path, tempconfig_path, tempuser):
 
-    if File_esiste == True:
-        nome_M, porta_M, fingerprint_M, verbose_M, avvio_tempuser_M, colors_M, lingua_M = leggi(config_path)
+    if tempuser == False:  
+        if File_esiste == True:
+            nome_M, porta_M, fingerprint_M, verbose_M, avvio_tempuser_M, colors_M, lingua_M = leggi(config_path)
+        else:
+            nome_M, porta_M, fingerprint_M, verbose_M, avvio_tempuser_M, colors_M, lingua_M = "default", 12345, "undefined", False, False, None, "en"
+    else:
+        if Tempfile_esiste == True:
+            nome_M, porta_M, fingerprint_M, verbose_M, avvio_tempuser_M, colors_M, lingua_M = leggi(tempconfig_path)
+        else:
+            nome_M, porta_M, fingerprint_M, verbose_M, avvio_tempuser_M, colors_M, lingua_M = "default", 12345, "undefined", False, False, None, "en"
+    
     
     if nome == "-":
         nome = nome_M
@@ -111,8 +120,13 @@ def memorizza(nome, porta, fingerprint, verbose, avvio_tempuser, colors, lingua,
         "lang": lingua,
         "timestamp": time.time(),
     }
-    with open(config_path, "w", encoding="utf-8") as f:
-        json.dump(config, f, indent=2)
+    
+    if tempuser == True:
+        with open(tempconfig_path, "w", encoding="utf-8") as f:
+                json.dump(config, f, indent=2)
+    else:
+        with open(config_path, "w", encoding="utf-8") as f:
+            json.dump(config, f, indent=2)
         
     print(lang.t("data_saved"))
 
@@ -226,7 +240,7 @@ def crea_tempuser():
     
     return nome, porta_locale, password
 
-async def change_configs(config_path, base_dir):
+async def change_configs(File_esiste, config_path, base_dir, tempconfig_path, tempuser, Tempfile_esiste):
     global colori, verbose, avvio_tempuser
     nome = porta = fingerprint = verbose_n = avvio_tempuser_n = colori_n = lingua_n = "-"
     
@@ -376,7 +390,7 @@ async def change_configs(config_path, base_dir):
         elif scelta == 8:
             break
         
-        memorizza(nome, porta, fingerprint, verbose_n, avvio_tempuser_n, colori_n, lingua_n, True, config_path)
+        memorizza(nome, porta, fingerprint, verbose_n, avvio_tempuser_n, colori_n, lingua_n, File_esiste, Tempfile_esiste, config_path, tempconfig_path, tempuser)
 
 def vprint(*args, **kwargs):
     if verbose == True:
@@ -389,18 +403,18 @@ def ceck_files(gpg, base_dir):
     
     # Creo file se non esistono
     for n in ("tempkeys.json", "known_hosts.json"):
-        percorso = os.path.join(base_dir, n)
+        percorso = os.path.join(base_dir, "json", n)
         if not os.path.exists(percorso) or os.path.getsize(percorso) == 0:
             with open(percorso, "w", encoding="utf-8") as f:
                 json.dump([], f)
     
     # Elimino tempusers:
-    with open(os.path.join(base_dir, "tempkeys.json"), "r") as f:
+    with open(os.path.join(base_dir, "json", "tempkeys.json"), "r") as f:
         tempkeys = json.load(f)
         for k in tempkeys:
             priv = gpg.delete_keys(k["fingerprint"], secret=True, expect_passphrase=False)
             pub = gpg.delete_keys(k["fingerprint"])
-        with open(os.path.join(base_dir, "tempkeys.json"), "w") as f:
+        with open(os.path.join(base_dir, "json", "tempkeys.json"), "w") as f:
             json.dump([], f)
             tempkeys = []
     return tempkeys

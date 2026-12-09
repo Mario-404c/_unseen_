@@ -145,6 +145,7 @@ async def handshake_connessione(reader, writer, Nome, Alg, chiave_pubblica, fing
                 
         elif esito == "REFUSED":
             utils.cprint(lang.t("answerer_conn_refused", ip_destinazione=ip_destinazione, porta_destinazione=porta_destinazione), "Warning")
+            writer.close()
             
         else:
             writer.close()
